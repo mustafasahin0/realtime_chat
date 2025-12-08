@@ -1,61 +1,22 @@
 "use client";
+import { useUsername } from "@/hooks/use-username";
 import { client } from "@/lib/client";
 import { useMutation } from "@tanstack/react-query";
-import { nanoid } from "nanoid";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
-import { useState } from "react";
-
-const ANIMALS = [
-  "Lion",
-  "Tiger",
-  "Elephant",
-  "Giraffe",
-  "Zebra",
-  "Kangaroo",
-  "Panda",
-  "Bear",
-  "Wolf",
-  "Fox",
-];
-
-const STORAGE_KEY = "chat_usernane";
-
-const generateUsername = () => {
-  const word = ANIMALS[Math.floor(Math.random() * ANIMALS.length)];
-  return `anonymous-${word.toLowerCase()}-${nanoid(5)}`;
-};
 
 export default function Home() {
-  const [username, setUsername] = useState("");
+  const { username } = useUsername();
   const router = useRouter();
-
-  useEffect(() => {
-    const main = () => {
-      const stored = localStorage.getItem(STORAGE_KEY);
-
-      if (stored) {
-        setUsername(stored);
-        return;
-      }
-
-      const generated = generateUsername();
-      localStorage.setItem(STORAGE_KEY, generated);
-      setUsername(generated);
-    };
-
-    main();
-  });
 
   const { mutate: createRoom } = useMutation({
     mutationFn: async () => {
-      const res = await client.room.create.post()
+      const res = await client.room.create.post();
 
       if (res.status === 200) {
         router.push(`/room/${res.data?.roomId}`);
       }
-    }
-  })
+    },
+  });
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-4">
@@ -64,7 +25,9 @@ export default function Home() {
           <h1 className="text-2xl font-bold tracking-tight text-green-500">
             {">"}private_chat
           </h1>
-          <p className="text-zinc-500 text-sm">A private, self-destructing chat room.</p>
+          <p className="text-zinc-500 text-sm">
+            A private, self-destructing chat room.
+          </p>
         </div>
         <div className="border-zinc-800 bg-zinc-900/50 p-6 backdrop-blur-md">
           <div className="space-y-5">
@@ -79,7 +42,10 @@ export default function Home() {
               </div>
             </div>
 
-            <button onClick={() => createRoom()} className="w-full bg-zinc-100 text-black p-3 text-sm font-bold hover:bg-zinc-50 hover:text-black transition-colors mt-2 cursor-pointer disabled:opacity-50">
+            <button
+              onClick={() => createRoom()}
+              className="w-full bg-zinc-100 text-black p-3 text-sm font-bold hover:bg-zinc-50 hover:text-black transition-colors mt-2 cursor-pointer disabled:opacity-50"
+            >
               CREATE SECURE ROOM
             </button>
           </div>
