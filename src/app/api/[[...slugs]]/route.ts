@@ -19,49 +19,71 @@ const rooms = new Elysia({ prefix: "/room" }).post("/create", async () => {
   return { roomId };
 });
 
-const messages = new Elysia({ prefix: "/messages" }).use(authMiddleware).post(
-  "/",
-  async ({ auth, body }) => {
-    const { sender, text } = body;
-    const { roomId } = auth;
+const messages = new Elysia({ prefix: "/messages" })
+  .use(authMiddleware)
+  .post(
+    "/",
+    async ({ auth, body }) => {
+      const { sender, text } = body;
+      const { roomId } = auth;
 
-    const roomExists = await redis.exists(`meta:${roomId}`);
+      const roomExists = await redis.exists(`meta:${roomId}`);
 
-    if (!roomExists) {
-      throw new Error("Room not found");
+      if (!roomExists) {
+        throw new Error("Room not found");
+      }
+
+      const message: Message = {
+        id: nanoid(),
+        sender,
+        text,
+        timestamp: Date.now(),
+        roomId,
+      };
+
+      // Add Message to History
+      await redis.rpush(`messages:${roomId}`, {
+        ...message,
+        token: auth.token,
+      });
+
+      await realtime.channel(roomId).emit("chat.message", message);
+
+      // HourseKeeping
+      const remaining = await redis.ttl(`meta:${roomId}`);
+
+      await redis.expire(`messages:${roomId}`, remaining);
+      await redis.expire(`history:${roomId}`, remaining);
+      await redis.expire(roomId, remaining);
+    },
+    {
+      query: z.object({
+        roomId: z.string(),
+      }),
+      body: z.object({
+        sender: z.string().max(100),
+        text: z.string().max(1000),
+      }),
     }
+  )
+  .get(
+    "/",
+    async ({ auth }) => {
+      const messages = await redis.lrange<Message>(
+        `messages:${auth.roomId}`,
+        0,
+        -1
+      );
 
-    const message: Message = {
-      id: nanoid(),
-      sender,
-      text,
-      timestamp: Date.now(),
-      roomId,
-    };
-
-    // Add Message to History
-    await redis.rpush(`messages:${roomId}`, { ...message, token: auth.token });
-
-    await realtime.channel(roomId).emit("chat.message", message);
-
-    // HourseKeeping
-    const remaining = await redis.ttl(`meta:${roomId}`);
-
-    await redis.expire(`messages:${roomId}`, remaining);
-    await redis.expire(`history:${roomId}`, remaining);
-    await redis.expire(roomId, remaining);
-  },
-  {
-    query: z.object({
-      roomId: z.string(),
-    }),
-    body: z.object({
-      sender: z.string().max(100),
-      text: z.string().max(1000),
-    }),
-  }
-);
-
+      return {
+        messages: messages.map((m) => ({
+          ...m,
+          token: m.token === auth.token ? auth.token : undefined,
+        })),
+      };
+    },
+    { query: z.object({ roomId: z.string() }) }
+  );
 const app = new Elysia({ prefix: "/api" }).use(rooms).use(messages);
 
 export const GET = app.fetch;
