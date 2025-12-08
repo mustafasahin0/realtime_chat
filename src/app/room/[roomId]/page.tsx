@@ -2,6 +2,7 @@
 
 import { useUsername } from "@/hooks/use-username";
 import { client } from "@/lib/client";
+import { useRealtime } from "@/lib/realtime-client";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { time } from "console";
 import { format } from "date-fns";
@@ -29,7 +30,7 @@ const Page = () => {
 
   const [timeRemaining, setTimeRemaining] = useState<number | null>(50);
 
-  const { data: messages } = useQuery({
+  const { data: messages, refetch } = useQuery({
     queryKey: ["messages", roomId],
     queryFn: async () => {
       const res = await client.messages.get({ query: { roomId } });
@@ -47,8 +48,20 @@ const Page = () => {
         },
         { query: { roomId } }
       );
+
+      setInput("");
     },
   });
+
+  useRealtime({
+    channels: [roomId],
+    events: ["chat.message", "chat.destroy"],
+    onData: (event) => {
+      if (event.event === "chat.message") {
+        refetch();
+      }
+    }
+  })
 
   const copyLink = () => {
     const url = window.location.href;
