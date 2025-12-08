@@ -4,10 +4,9 @@ import { useUsername } from "@/hooks/use-username";
 import { client } from "@/lib/client";
 import { useRealtime } from "@/lib/realtime-client";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { time } from "console";
 import { format } from "date-fns";
-import { useParams } from "next/navigation";
-import { use, useRef } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { useState } from "react";
 
 function formatTimeRemaining(seconds: number) {
@@ -20,6 +19,7 @@ function formatTimeRemaining(seconds: number) {
 const Page = () => {
   const params = useParams();
   const roomId = params.roomId as string;
+  const router = useRouter();
 
   const { username } = useUsername();
   const [input, setInput] = useState("");
@@ -27,8 +27,43 @@ const Page = () => {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [copyStatus, setCopyStatus] = useState("COPY");
+  const [countdownOffset, setCountdownOffset] = useState(0);
 
-  const [timeRemaining, setTimeRemaining] = useState<number | null>(50);
+  const { data: ttlData } = useQuery({
+    queryKey: ["ttl", roomId],
+    queryFn: async () => {
+      const res = await client.room.ttl.get({ query: { roomId } });
+
+      return res.data;
+    },
+  });
+
+  const timeRemaining = ttlData?.ttl !== undefined ? ttlData.ttl - countdownOffset : null;
+
+  // Start countdown when ttlData arrives
+  useEffect(() => {
+    if (ttlData?.ttl === undefined) {
+      return;
+    }
+
+    if (ttlData.ttl <= 0) {
+      router.push("/?destroyed=true");
+      return;
+    }
+
+    const interval = setInterval(() => {
+      setCountdownOffset((prev) => {
+        const newOffset = prev + 1;
+        if (ttlData.ttl - newOffset <= 0) {
+          clearInterval(interval);
+          router.push("/?destroyed=true");
+        }
+        return newOffset;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [ttlData?.ttl, router]);
 
   const { data: messages, refetch } = useQuery({
     queryKey: ["messages", roomId],
@@ -60,8 +95,12 @@ const Page = () => {
       if (event.event === "chat.message") {
         refetch();
       }
-    }
-  })
+
+      if (event.event === "chat.destroy") {
+        router.push("/?destroyed=true");
+      }
+    },
+  });
 
   const copyLink = () => {
     const url = window.location.href;
@@ -126,15 +165,21 @@ const Page = () => {
           <div key={msg.id} className="flex flex-col items-start">
             <div className="max-w-[80%] group">
               <div className="flex items-baseline gap-3 mb-1">
-                <span className={`text-xs font-bold ${msg.sender === username ? "text-green-500" : "text-blue-500" }`}>
+                <span
+                  className={`text-xs font-bold ${
+                    msg.sender === username ? "text-green-500" : "text-blue-500"
+                  }`}
+                >
                   {msg.sender === username ? "YOU" : msg.sender}
                 </span>
 
                 <span className="text-[10px] text-zinc-600">
-                  {format (msg.timestamp, "HH:mm")}
+                  {format(msg.timestamp, "HH:mm")}
                 </span>
               </div>
-              <p className="text-sm text-zinc-300 leading-relaxed break-all">{msg.text}</p>
+              <p className="text-sm text-zinc-300 leading-relaxed break-all">
+                {msg.text}
+              </p>
             </div>
           </div>
         ))}
